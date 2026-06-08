@@ -66,6 +66,21 @@ jobs:
           mvn versions:set -DnewVersion=${{ steps.get_version.outputs.VERSION }}
           cd ../..
 
+      - name: Inject distributionManagement into pom.xml
+        run: |
+          awk -v repo_owner="${{ github.repository_owner }}" -v repo_name="${{ github.event.repository.name }}" '
+          /<\/project>/ {
+            print "    <distributionManagement>"
+            print "        <repository>"
+            print "            <id>github</id>"
+            print "            <name>GitHub Packages</name>"
+            print "            <url>https://maven.pkg.github.com/" repo_owner "/" repo_name "</url>"
+            print "        </repository>"
+            print "    </distributionManagement>"
+          }
+          { print }
+          ' src/java/pom.xml > src/java/pom.xml.tmp && mv src/java/pom.xml.tmp src/java/pom.xml
+
       - name: Publish Java package
         run: mvn --batch-mode deploy -f src/java/pom.xml
         env:
