@@ -1,13 +1,16 @@
-name: Generate API Definitions
+name: Generate and Publish API Definitions
 
 on:
   push:
-    branches:
-      - main
+    tags:
+      - 'v*.*.*'
 
 jobs:
-  generate:
+  generate-and-publish:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
 
     steps:
       - name: Checkout repository
@@ -16,7 +19,8 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v3
         with:
-          node-version: '18'
+          node-version: '24'
+          registry-url: 'https://npm.pkg.github.com'
 
       - name: Install dependencies
         run: npm install
@@ -26,3 +30,43 @@ jobs:
 
       - name: Generate Java models
         run: npm run generate:java
+
+      - name: Get version from tag
+        id: get_version
+        run: echo "VERSION=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT
+
+      - name: Create ts package.json
+        run: |
+          echo '{
+            "name": "@${{ github.repository_owner }}/dermascan-api-definitions-ts",
+            "version": "${{ steps.get_version.outputs.VERSION }}",
+            "repository": "https://github.com/${{ github.repository }}",
+            "publishConfig": {
+              "registry": "https://npm.pkg.github.com"
+            }
+          }' > src/ts/package.json
+
+      - name: Publish TypeScript package
+        run: npm publish --workspace=src/ts
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Java
+        uses: actions/setup-java@v3
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          server-id: github
+          server-username: GITHUB_ACTOR
+          server-password: GITHUB_TOKEN
+
+      - name: Update pom.xml version
+        run: |
+          cd src/java
+          mvn versions:set -DnewVersion=${{ steps.get_version.outputs.VERSION }}
+          cd ../..
+
+      - name: Publish Java package
+        run: mvn --batch-mode deploy -f src/java/pom.xml
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

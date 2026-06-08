@@ -11,6 +11,9 @@
     "generate:ts": "openapi-typescript src/schemas/dermascan.v1.yaml -o src/ts/dermascan.v1.ts",
     "generate:java": "openapi-generator-cli generate -i src/schemas/dermascan.v1.yaml -g spring -o src/java --additional-properties=interfaceOnly=true,useTags=true,library=spring-boot"
   },
+  "workspaces": [
+    "src/ts"
+  ],
   "devDependencies": {
     "@openapitools/openapi-generator-cli": "^2.34.0",
     "openapi-typescript": "^7.13.0"
