@@ -1,0 +1,1113 @@
+openapi: 3.1.0
+
+info:
+  title: DermaScan AI API
+  version: 1.0.0
+  description: >
+    Backend API for DermaScan AI — a multimodal skin disease classification
+    system. Exposes endpoints for authentication, image triage, conversational
+    symptom intake, and ensemble classification.
+  contact:
+    name: DermaScan AI (Practice Project)
+
+servers:
+  - url: https://api.dermascan.ai/v1
+    description: Production
+  - url: http://localhost:8000/v1
+    description: Local development
+
+security:
+  - BearerAuth: []
+
+tags:
+  - name: Auth
+    description: Registration, login, and token refresh
+  - name: Users
+    description: Authenticated user profile management
+  - name: Triage
+    description: Stage 1 — on-device-equivalent server triage
+  - name: Chat
+    description: Stage 2 — conversational symptom intake
+  - name: Classify
+    description: Stage 3 — ensemble classification and output generation
+  - name: Jobs
+    description: Job history and status polling
+  - name: Health
+    description: Service health check
+
+# ===========================================================================
+# PATHS
+# ===========================================================================
+
+paths:
+
+  # ---------------------------------------------------------------------------
+  # Health
+  # ---------------------------------------------------------------------------
+
+  /health:
+    get:
+      tags: [Health]
+      operationId: getHealth
+      summary: Health check
+      security: []
+      responses:
+        "200":
+          description: Service is up
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+
+  # ---------------------------------------------------------------------------
+  # Auth
+  # ---------------------------------------------------------------------------
+
+  /auth/register:
+    post:
+      tags: [Auth]
+      operationId: register
+      summary: Create a new user account
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "201":
+          description: Account created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "409":
+          description: Email already registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      operationId: login
+      summary: Authenticate and receive tokens
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Authenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "401":
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      operationId: refreshToken
+      summary: Exchange a refresh token for a new token pair
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshRequest"
+      responses:
+        "200":
+          description: New token pair issued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthTokenPair"
+        "401":
+          description: Refresh token invalid or expired
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logout
+      summary: Revoke the current refresh token
+      responses:
+        "204":
+          description: Logged out
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  # ---------------------------------------------------------------------------
+  # Users
+  # ---------------------------------------------------------------------------
+
+  /users/me:
+    get:
+      tags: [Users]
+      operationId: getMe
+      summary: Get the authenticated user's profile
+      responses:
+        "200":
+          description: User profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfile"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+    patch:
+      tags: [Users]
+      operationId: updateMe
+      summary: Update the authenticated user's profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProfileRequest"
+      responses:
+        "200":
+          description: Updated profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfile"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  # ---------------------------------------------------------------------------
+  # Triage
+  # ---------------------------------------------------------------------------
+
+  /triage:
+    post:
+      tags: [Triage]
+      operationId: triageImage
+      summary: Run Stage 1 broad-category triage on an uploaded image
+      description: >
+        Accepts a JPEG or PNG image. Returns a broad category signal and
+        confidence score. This endpoint mirrors the on-device MobileNetV3 triage
+        model and is called as a server-side fallback or for testing.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/TriageRequest"
+      responses:
+        "200":
+          description: Triage result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TriageResult"
+        "400":
+          description: Invalid image format
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  # ---------------------------------------------------------------------------
+  # Chat
+  # ---------------------------------------------------------------------------
+
+  /chat/message:
+    post:
+      tags: [Chat]
+      operationId: sendChatMessage
+      summary: Send a text message turn in the Stage 2 symptom intake session
+      description: >
+        Submits a user text message to the GPT-4o-powered checklist engine.
+        Returns the next question or a completion signal with the filled
+        ChecklistJSON when all required questions have been answered.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatMessageRequest"
+      responses:
+        "200":
+          description: Chat response and checklist state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatMessageResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Job not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /chat/voice:
+    post:
+      tags: [Chat]
+      operationId: sendVoiceMessage
+      summary: Send a voice turn in the Stage 2 symptom intake session
+      description: >
+        Accepts a WAV or WebM audio blob. The backend proxies it to the Whisper
+        API for transcription, then forwards the transcript to GPT-4o as a user
+        turn. Returns the Whisper transcript alongside the chat response.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/ChatVoiceRequest"
+      responses:
+        "200":
+          description: Transcription and chat response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatVoiceResponse"
+        "400":
+          description: Unsupported audio format or transcription failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  # ---------------------------------------------------------------------------
+  # Classify
+  # ---------------------------------------------------------------------------
+
+  /classify:
+    post:
+      tags: [Classify]
+      operationId: classify
+      summary: Run Stage 3 ensemble classification and generate output
+      description: >
+        Accepts a base64-encoded image, the completed Stage 2 checklist, and the
+        Stage 1 triage result. The routing layer selects specialist ViT models,
+        runs soft-vote aggregation, and invokes GPT-4o for plain-language
+        explanation generation. Returns a ranked top-3 suggestion with confidence
+        bands and a mandatory medical disclaimer.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClassifyRequest"
+      responses:
+        "200":
+          description: Classification result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClassifyResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  # ---------------------------------------------------------------------------
+  # Jobs
+  # ---------------------------------------------------------------------------
+
+  /jobs:
+    get:
+      tags: [Jobs]
+      operationId: listJobs
+      summary: List the authenticated user's analysis jobs
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/JobStatus"
+          description: Filter by job status
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: Paginated job list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /jobs/{jobId}:
+    get:
+      tags: [Jobs]
+      operationId: getJob
+      summary: Get a single job by ID
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Job detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Job not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /jobs/{jobId}/logs:
+    get:
+      tags: [Jobs]
+      operationId: getJobLogs
+      summary: Get the audit log for a job
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Status log entries
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/JobStatusLog"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Job not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+# ===========================================================================
+# COMPONENTS
+# ===========================================================================
+
+components:
+
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  # ---------------------------------------------------------------------------
+  # Reusable responses
+  # ---------------------------------------------------------------------------
+
+  responses:
+    Unauthorized:
+      description: Missing or invalid access token
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+    ValidationError:
+      description: Request body failed validation
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+  # ---------------------------------------------------------------------------
+  # Schemas
+  # ---------------------------------------------------------------------------
+
+  schemas:
+
+    # -------------------------------------------------------------------------
+    # Enums
+    # -------------------------------------------------------------------------
+
+    JobStatus:
+      type: string
+      enum:
+        - PENDING
+        - TRIAGE_COMPLETE
+        - CHAT_COMPLETE
+        - CLASSIFYING
+        - DONE
+        - FAILED
+      description: Pipeline lifecycle state of an analysis job
+
+    TriageCategory:
+      type: string
+      enum:
+        - Infectious
+        - Inflammatory
+        - Proliferative
+        - Pigmentation
+        - Unknown
+      description: Broad skin condition category output by the Stage 1 triage model
+
+    ConfidenceBand:
+      type: string
+      enum:
+        - High
+        - Moderate
+        - Low
+      description: >
+        Human-readable confidence tier. High = top probability > 0.65,
+        Moderate = 0.40-0.65, Low = < 0.40.
+
+    PipelineStage:
+      type: string
+      enum:
+        - TRIAGE
+        - CHAT
+        - CLASSIFY
+        - OUTPUT
+
+    ItchType:
+      type: string
+      enum:
+        - constant
+        - intermittent
+
+    PainType:
+      type: string
+      enum:
+        - sharp
+        - dull
+        - burning
+
+    SunExposure:
+      type: string
+      enum:
+        - low
+        - moderate
+        - high
+
+    # -------------------------------------------------------------------------
+    # Auth
+    # -------------------------------------------------------------------------
+
+    RegisterRequest:
+      type: object
+      required:
+        - email
+        - password
+        - fullName
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+          description: Plaintext password — hashed server-side with bcrypt/Argon2id
+        fullName:
+          type: string
+          maxLength: 150
+        phone:
+          type: string
+          maxLength: 30
+          nullable: true
+        preferredLanguage:
+          type: string
+          default: "en"
+          description: BCP-47 language code, e.g. "en", "bn", "hi"
+
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+
+    RefreshRequest:
+      type: object
+      required:
+        - refreshToken
+      properties:
+        refreshToken:
+          type: string
+
+    AuthTokenPair:
+      type: object
+      required:
+        - accessToken
+        - refreshToken
+        - expiresIn
+        - tokenType
+      properties:
+        accessToken:
+          type: string
+          description: Short-lived JWT
+        refreshToken:
+          type: string
+          description: Long-lived opaque token
+        expiresIn:
+          type: integer
+          description: Seconds until accessToken expiry
+        tokenType:
+          type: string
+          enum: ["Bearer"]
+
+    AuthResponse:
+      type: object
+      required:
+        - user
+        - tokens
+      properties:
+        user:
+          $ref: "#/components/schemas/UserProfile"
+        tokens:
+          $ref: "#/components/schemas/AuthTokenPair"
+
+    # -------------------------------------------------------------------------
+    # Users
+    # -------------------------------------------------------------------------
+
+    UserProfile:
+      type: object
+      required:
+        - id
+        - email
+        - fullName
+        - preferredLanguage
+        - isActive
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        fullName:
+          type: string
+        phone:
+          type: string
+          nullable: true
+        preferredLanguage:
+          type: string
+        isActive:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+
+    UpdateProfileRequest:
+      type: object
+      properties:
+        fullName:
+          type: string
+          maxLength: 150
+        phone:
+          type: string
+          maxLength: 30
+          nullable: true
+        preferredLanguage:
+          type: string
+          description: BCP-47 language code
+
+    # -------------------------------------------------------------------------
+    # Images
+    # -------------------------------------------------------------------------
+
+    SkinImage:
+      type: object
+      required:
+        - id
+        - userId
+        - storageKey
+        - mimeType
+        - uploadedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        storageKey:
+          type: string
+          description: S3 / GCS object path — not a public URL
+        mimeType:
+          type: string
+          example: image/jpeg
+        widthPx:
+          type: integer
+          nullable: true
+        heightPx:
+          type: integer
+          nullable: true
+        capturedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: EXIF capture time if available
+        uploadedAt:
+          type: string
+          format: date-time
+
+    # -------------------------------------------------------------------------
+    # Triage
+    # -------------------------------------------------------------------------
+
+    TriageRequest:
+      type: object
+      required:
+        - image
+      properties:
+        image:
+          type: string
+          format: binary
+          description: JPEG or PNG image file
+
+    TriageResult:
+      type: object
+      required:
+        - category
+        - confidence
+      properties:
+        category:
+          $ref: "#/components/schemas/TriageCategory"
+        confidence:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 1
+          description: Stage 1 softmax score
+
+    # -------------------------------------------------------------------------
+    # Checklist
+    # -------------------------------------------------------------------------
+
+    ChecklistJSON:
+      type: object
+      required:
+        - location
+        - duration
+        - spreading
+        - itchy
+        - painful
+        - discharge
+        - cyclical
+        - suggestedCategories
+      properties:
+        location:
+          type: string
+          description: Body location, e.g. "left forearm"
+        duration:
+          type: string
+          description: Free text, e.g. "3 weeks"
+        spreading:
+          type: boolean
+        itchy:
+          type: boolean
+        itchyType:
+          $ref: "#/components/schemas/ItchType"
+          nullable: true
+          description: Populated only when itchy is true
+        painful:
+          type: boolean
+        painType:
+          $ref: "#/components/schemas/PainType"
+          nullable: true
+          description: Populated only when painful is true
+        discharge:
+          type: boolean
+        dischargeColor:
+          type: string
+          nullable: true
+          description: Populated only when discharge is true
+        cyclical:
+          type: boolean
+          description: Condition appears and disappears
+        medicationExposure:
+          type: string
+          nullable: true
+          description: Conditional — asked when Stage 1 = Inflammatory or Unknown
+        fever:
+          type: boolean
+          nullable: true
+          description: Conditional — asked when Stage 1 = Infectious or Inflammatory
+        familyHistory:
+          type: boolean
+          nullable: true
+          description: Conditional — asked when Stage 1 = Inflammatory or Proliferative
+        sunExposure:
+          $ref: "#/components/schemas/SunExposure"
+          nullable: true
+          description: Conditional — asked when Stage 1 = Pigmentation or Proliferative
+        freeText:
+          type: string
+          nullable: true
+          description: Q12 open-ended response
+        suggestedCategories:
+          type: array
+          items:
+            $ref: "#/components/schemas/TriageCategory"
+          description: GPT-4o's own category suggestions derived from symptom text
+
+    # -------------------------------------------------------------------------
+    # Chat
+    # -------------------------------------------------------------------------
+
+    ChatMessageRequest:
+      type: object
+      required:
+        - sessionId
+        - jobId
+        - message
+        - triageResult
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+          description: Stable session identifier across all turns
+        jobId:
+          type: string
+          format: uuid
+        message:
+          type: string
+          description: User's text input in any language
+        triageResult:
+          $ref: "#/components/schemas/TriageResult"
+
+    ChatMessageResponse:
+      type: object
+      required:
+        - reply
+        - checklistComplete
+        - questionNumber
+        - estimatedTotal
+      properties:
+        reply:
+          type: string
+          description: GPT-4o's next question or closing message
+        checklistComplete:
+          type: boolean
+        checklistJson:
+          $ref: "#/components/schemas/ChecklistJSON"
+          nullable: true
+          description: Populated only when checklistComplete is true
+        questionNumber:
+          type: integer
+          description: Current question position (for progress indicator)
+        estimatedTotal:
+          type: integer
+          description: Estimated total questions on the current conditional branch
+
+    ChatVoiceRequest:
+      type: object
+      required:
+        - audio
+        - sessionId
+        - jobId
+        - triageResult
+      properties:
+        audio:
+          type: string
+          format: binary
+          description: audio/wav or audio/webm recording
+        sessionId:
+          type: string
+          format: uuid
+        jobId:
+          type: string
+          format: uuid
+        triageResult:
+          type: string
+          description: JSON-serialised TriageResult (multipart field)
+
+    ChatVoiceResponse:
+      type: object
+      required:
+        - transcript
+        - reply
+        - checklistComplete
+      properties:
+        transcript:
+          type: string
+          description: Whisper transcription of the audio
+        reply:
+          type: string
+          description: GPT-4o next question or closing message
+        checklistComplete:
+          type: boolean
+        checklistJson:
+          $ref: "#/components/schemas/ChecklistJSON"
+          nullable: true
+
+    # -------------------------------------------------------------------------
+    # Classify
+    # -------------------------------------------------------------------------
+
+    ClassifyRequest:
+      type: object
+      required:
+        - imageB64
+        - checklistJson
+        - triageResult
+      properties:
+        imageB64:
+          type: string
+          format: byte
+          description: Base64-encoded JPEG or PNG
+        checklistJson:
+          $ref: "#/components/schemas/ChecklistJSON"
+        triageResult:
+          $ref: "#/components/schemas/TriageResult"
+
+    DiseaseResult:
+      type: object
+      required:
+        - disease
+        - confidence
+        - band
+      properties:
+        disease:
+          type: string
+          description: Disease class name, e.g. "Psoriasis"
+        confidence:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 1
+        band:
+          $ref: "#/components/schemas/ConfidenceBand"
+
+    ClassifyResponse:
+      type: object
+      required:
+        - top3
+        - explanation
+        - disclaimer
+        - modelsUsed
+        - lowConfidenceWarning
+      properties:
+        top3:
+          type: array
+          items:
+            $ref: "#/components/schemas/DiseaseResult"
+          minItems: 3
+          maxItems: 3
+          description: Ranked suggestions, highest confidence first
+        explanation:
+          type: string
+          description: GPT-4o plain-language explanation of the top result
+        disclaimer:
+          type: string
+          description: Mandatory medical disclaimer — must be displayed to the user
+        modelsUsed:
+          type: array
+          items:
+            type: string
+          description: IDs of specialist models invoked, e.g. ["ModelB_Inflammatory"]
+        lowConfidenceWarning:
+          type: boolean
+          description: true when top confidence < 0.30 — UI must prominently recommend a dermatologist
+
+    # -------------------------------------------------------------------------
+    # Jobs
+    # -------------------------------------------------------------------------
+
+    Job:
+      type: object
+      required:
+        - id
+        - userId
+        - skinImageId
+        - lowConfidenceWarning
+        - status
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        skinImageId:
+          type: string
+          format: uuid
+        triageCategory:
+          $ref: "#/components/schemas/TriageCategory"
+          nullable: true
+        triageConfidence:
+          type: number
+          format: float
+          nullable: true
+          minimum: 0
+          maximum: 1
+        checklistJson:
+          $ref: "#/components/schemas/ChecklistJSON"
+          nullable: true
+        top3Results:
+          type: array
+          items:
+            $ref: "#/components/schemas/DiseaseResult"
+          nullable: true
+        explanation:
+          type: string
+          nullable: true
+        confidenceBand:
+          $ref: "#/components/schemas/ConfidenceBand"
+          nullable: true
+        lowConfidenceWarning:
+          type: boolean
+        modelsUsed:
+          type: array
+          items:
+            type: string
+          nullable: true
+        status:
+          $ref: "#/components/schemas/JobStatus"
+        createdAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    JobListResponse:
+      type: object
+      required:
+        - items
+        - total
+        - limit
+        - offset
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Job"
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+
+    JobStatusLog:
+      type: object
+      required:
+        - id
+        - jobId
+        - status
+        - loggedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        jobId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          description: Status value at time of entry
+        stage:
+          $ref: "#/components/schemas/PipelineStage"
+          nullable: true
+        message:
+          type: string
+          nullable: true
+          maxLength: 500
+        metadata:
+          type: object
+          additionalProperties: true
+          nullable: true
+          description: Arbitrary payload, e.g. latency_ms, model, triage_confidence
+          example:
+            latency_ms: 1240
+            model: ModelB_Inflammatory
+            triage_confidence: 0.87
+        loggedAt:
+          type: string
+          format: date-time
+
+    # -------------------------------------------------------------------------
+    # Shared
+    # -------------------------------------------------------------------------
+
+    HealthResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum: ["ok"]
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          description: Machine-readable error code, e.g. INVALID_IMAGE_FORMAT
+        message:
+          type: string
+          description: Human-readable description
+        details:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+          nullable: true
+          description: Field-level validation errors, e.g. {"email":["already in use"]}
