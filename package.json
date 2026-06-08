@@ -9,7 +9,7 @@
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "generate:ts": "openapi-typescript src/schemas/dermascan.v1.yaml -o src/ts/dermascan.v1.ts",
-    "generate:java": "openapi-generator-cli generate -i src/schemas/dermascan.v1.yaml -g spring -o src/java --additional-properties=interfaceOnly=true,useTags=true,library=spring-boot"
+    "generate:java": "openapi-generator-cli generate -i src/schemas/dermascan.v1.yaml -g spring -o src/java --additional-properties=interfaceOnly=true,useTags=true,library=spring-boot --group-id=org.its-arati --artifact-id='com.dermascan.api-specs'"
   },
   "workspaces": [
     "src/ts"
